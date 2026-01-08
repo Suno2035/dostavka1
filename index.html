@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Оазис | Сборка заказов</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Roboto+Mono&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .item-row.checked {
+            background-color: #f0fdf4 !important;
+            border-color: #86efac !important;
+        }
+        
+        .item-row.checked .item-name {
+            color: #166534;
+        }
+
+        .receipt-font {
+            font-family: 'Roboto Mono', monospace;
+        }
+
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(4px);
+        }
+        
+        button:active { transform: scale(0.95); }
+
+        #receipt-capture {
+            width: 380px;
+            background: white;
+            padding: 25px;
+            color: black;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 text-gray-900 relative">
+    <div class="max-w-2xl mx-auto">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-6">
+            <h1 class="text-2xl font-black italic tracking-tighter text-blue-800 uppercase">ОАЗИС СКЛАД</h1>
+            <div class="flex items-center gap-2">
+                <span id="save-indicator" class="text-[10px] text-green-500 opacity-0 transition-opacity font-bold uppercase">СОХРАНЕНО</span>
+                <button type="button" onclick="showResetModal()" class="text-xs bg-red-500 text-white px-3 py-2 rounded-lg font-bold shadow-sm uppercase">СБРОС</button>
+            </div>
+        </div>
+
+        <!-- Input Section -->
+        <div id="input-section" class="bg-white p-6 rounded-xl shadow-lg mb-6 border-t-4 border-blue-600">
+            <label class="block text-gray-700 font-bold mb-2 text-lg uppercase tracking-tight">Вставьте текст из ВК:</label>
+            <textarea id="order-input" 
+                class="w-full h-64 p-4 border-2 border-gray-200 rounded-lg focus:border-blue-500 outline-none transition mb-4 text-sm"
+                placeholder="Вставьте сообщение с корзиной..."></textarea>
+            <button type="button" onclick="processOrder()" 
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-5 rounded-xl shadow-xl transition text-xl uppercase tracking-widest">
+                СОЗДАТЬ ЛИСТ СБОРКИ
+            </button>
+        </div>
+
+        <!-- Display Section -->
+        <div id="display-section" class="hidden">
+            <div class="bg-white p-5 rounded-xl shadow-md mb-4 border border-gray-200">
+                <div class="flex justify-between items-start mb-6 border-b-2 border-dashed pb-4">
+                    <div>
+                        <h2 id="order-number" class="text-2xl font-black text-gray-800 tracking-tighter uppercase">ЗАКАЗ</h2>
+                        <div class="flex items-center gap-2 mt-1">
+                            <span class="text-gray-400 font-bold text-sm uppercase">ИТОГО К ОПЛАТЕ:</span>
+                            <div class="flex items-center">
+                                <input type="number" id="order-total-val" 
+                                    class="w-32 text-blue-700 font-black text-2xl bg-transparent border-none p-1 outline-none">
+                                <span class="text-blue-700 font-black text-xl ml-1">₽</span>
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase mt-1">* Сумма пересчитывается автоматически</p>
+                    </div>
+                    <button type="button" onclick="backToInput()" class="bg-gray-100 text-gray-600 px-4 py-2 rounded-lg font-bold text-sm border border-gray-300 uppercase">
+                        ИЗМЕНИТЬ
+                    </button>
+                </div>
+
+                <div id="items-list" class="space-y-3">
+                    <!-- Items -->
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-3 pb-20">
+                <button type="button" onclick="generateReceiptImage()" class="w-full bg-gray-800 hover:bg-gray-700 text-white py-5 rounded-2xl font-black shadow-lg text-lg uppercase tracking-widest transition-colors">СОХРАНИТЬ КАРТИНКУ (PNG)</button>
+                <button type="button" onclick="showResetModal()" class="w-full bg-green-600 hover:bg-green-700 text-white py-5 rounded-2xl font-black shadow-lg text-lg uppercase tracking-widest transition-colors">СЛЕДУЮЩИЙ ЗАКАЗ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Capture Container (Для генерации PNG) -->
+    <div style="position: absolute; left: -9999px; top: 0;">
+        <div id="receipt-capture" class="receipt-font">
+            <div class="text-center mb-4">
+                <h1 class="text-2xl font-black uppercase italic tracking-tighter">ОАЗИС ДОСТАВКА</h1>
+                <div id="cap-order-num" class="text-lg font-bold border-y border-black my-2 py-1"></div>
+                <div id="cap-date" class="text-[10px] text-gray-600"></div>
+            </div>
+
+            <div id="cap-items" class="space-y-2 mb-4 text-sm">
+                <!-- Items here -->
+            </div>
+
+            <div class="border-t-2 border-black pt-2 mb-4">
+                <div class="flex justify-between items-center font-black text-xl">
+                    <span>ИТОГО:</span>
+                    <span id="cap-total"></span>
+                </div>
+            </div>
+
+            <div class="border-2 border-black p-3 bg-gray-50 rounded-lg">
+                <p class="text-[11px] font-black uppercase leading-tight mb-2 text-center border-b border-gray-300 pb-1">Информация для клиента</p>
+                
+                <div class="space-y-2">
+                    <!-- Новый текст про весовой товар -->
+                    <p class="text-[10px] leading-tight text-center font-medium">
+                        Если итоговая сумма изменилась — это связано с наличием <span class="font-bold">весового товара</span>. 
+                        Погрешность веса указана в описании каждого товара в группе.
+                    </p>
+
+                    <div class="bg-white border border-gray-200 p-2 rounded">
+                        <p class="text-[10px] font-bold uppercase mb-1 text-blue-800">Способы оплаты:</p>
+                        <p class="text-[10px] leading-snug">• Наличными курьеру<br>• Переводом на карту</p>
+                    </div>
+                    
+                    <p class="text-[11px] font-bold text-center uppercase italic leading-tight px-1 text-blue-900">
+                        Оплата производится на месте при получении. Оригинальный чек привезет курьер.
+                    </p>
+                </div>
+            </div>
+
+            <div class="text-center mt-6 text-[10px] uppercase font-bold text-gray-400">
+                Благодарим за выбор Оазис!
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="custom-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop px-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center">
+            <h3 class="text-lg font-black text-gray-900 uppercase">Очистить список?</h3>
+            <div class="mt-6 grid grid-cols-2 gap-3">
+                <button onclick="executeReset()" class="bg-red-600 text-white font-bold py-3 rounded-xl uppercase text-sm shadow-lg">Да</button>
+                <button onclick="closeModal()" class="bg-gray-200 text-gray-700 font-bold py-3 rounded-xl uppercase text-sm">Нет</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="alert-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop px-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center">
+            <h3 class="text-lg font-black text-gray-900 uppercase">Внимание</h3>
+            <p id="alert-message" class="mt-2 text-sm text-gray-500 font-medium"></p>
+            <button onclick="closeAlert()" class="mt-5 w-full bg-blue-600 text-white font-bold py-3 rounded-xl uppercase">ОК</button>
+        </div>
+    </div>
+
+    <script>
+        let currentOrderItems = [];
+        const KEY = 'oasis_v9_storage';
+
+        function showResetModal() { document.getElementById('custom-modal').classList.replace('hidden', 'flex'); }
+        function closeModal() { document.getElementById('custom-modal').classList.replace('flex', 'hidden'); }
+        function showAlert(msg) { document.getElementById('alert-message').innerText = msg; document.getElementById('alert-modal').classList.replace('hidden', 'flex'); }
+        function closeAlert() { document.getElementById('alert-modal').classList.replace('flex', 'hidden'); }
+
+        function executeReset() {
+            currentOrderItems = [];
+            document.getElementById('order-input').value = '';
+            document.getElementById('order-total-val').value = '0';
+            localStorage.removeItem(KEY);
+            backToInput();
+            closeModal();
+        }
+
+        // АВТОМАТИЧЕСКИЙ РАСЧЕТ ИТОГА
+        function calculateTotal() {
+            let total = 0;
+            currentOrderItems.forEach(it => {
+                if (it.checked) {
+                    const price = parseFloat(it.price) || 0;
+                    if (it.isWeight) {
+                        // Если весовой, считаем: цена_за_кг * вес_в_кг
+                        const weightKg = it.weight / 1000;
+                        total += price * weightKg;
+                    } else {
+                        total += price;
+                    }
+                }
+            });
+            document.getElementById('order-total-val').value = Math.round(total);
+            save();
+        }
+
+        async function generateReceiptImage() {
+            const checkedItems = currentOrderItems.filter(it => it.checked);
+            if (checkedItems.length === 0) {
+                showAlert("Сначала отметьте товары галочками!");
+                return;
+            }
+
+            document.getElementById('cap-order-num').innerText = document.getElementById('order-number').innerText;
+            document.getElementById('cap-date').innerText = new Date().toLocaleString('ru-RU');
+            document.getElementById('cap-total').innerText = document.getElementById('order-total-val').value + ' ₽';
+            
+            const capItems = document.getElementById('cap-items');
+            capItems.innerHTML = '';
+            
+            checkedItems.forEach(it => {
+                const row = document.createElement('div');
+                row.className = 'border-b border-gray-100 pb-1';
+                
+                let detail = '';
+                if (it.isWeight) {
+                    const weight = it.unit === 'кг' ? (it.weight / 1000).toFixed(2) : it.weight;
+                    detail = `<div class="text-[10px] text-gray-600 uppercase">${weight} ${it.unit} x ${it.price} ₽</div>`;
+                } else if (it.price) {
+                    detail = `<div class="text-[10px] text-gray-600 uppercase">Цена: ${it.price} ₽</div>`;
+                }
+
+                row.innerHTML = `
+                    <div class="font-bold text-[12px] uppercase leading-tight">${it.name} ${it.label}</div>
+                    ${detail}
+                `;
+                capItems.appendChild(row);
+            });
+
+            const captureArea = document.getElementById('receipt-capture');
+            try {
+                const canvas = await html2canvas(captureArea, {
+                    scale: 2,
+                    backgroundColor: "#ffffff",
+                    logging: false
+                });
+                
+                const link = document.createElement('a');
+                const fileName = `Оазис_${document.getElementById('order-number').innerText.replace(/\s/g, '_')}.png`;
+                link.download = fileName;
+                link.href = canvas.toDataURL("image/png");
+                link.click();
+            } catch (err) {
+                showAlert("Ошибка при создании картинки");
+            }
+        }
+
+        window.onload = function() {
+            const saved = localStorage.getItem(KEY);
+            if (saved) {
+                try {
+                    const data = JSON.parse(saved);
+                    document.getElementById('order-input').value = data.inputText || '';
+                    if (data.items && data.items.length > 0) {
+                        currentOrderItems = data.items;
+                        document.getElementById('order-number').innerText = data.orderNumber;
+                        document.getElementById('order-total-val').value = data.orderTotal;
+                        renderItems();
+                        document.getElementById('input-section').classList.add('hidden');
+                        document.getElementById('display-section').classList.remove('hidden');
+                    }
+                } catch (e) {}
+            }
+            setInterval(save, 3000);
+        };
+
+        function save() {
+            const data = {
+                inputText: document.getElementById('order-input').value,
+                orderNumber: document.getElementById('order-number').innerText,
+                orderTotal: document.getElementById('order-total-val').value,
+                items: currentOrderItems
+            };
+            localStorage.setItem(KEY, JSON.stringify(data));
+            const ind = document.getElementById('save-indicator');
+            if(ind) { ind.style.opacity = '1'; setTimeout(() => ind.style.opacity = '0', 300); }
+        }
+
+        function processOrder() {
+            const text = document.getElementById('order-input').value.trim();
+            if (!text) { showAlert('Поле ввода пустое!'); return; }
+            const numMatch = text.match(/заказ\s+(\d+)/i);
+            const numText = numMatch ? 'ЗАКАЗ №' + numMatch[1] : 'НОВЫЙ ЗАКАЗ';
+            document.getElementById('order-number').innerText = numText;
+            const basketIdx = text.indexOf('Корзина:');
+            if (basketIdx === -1) { showAlert('Не найдено слово "Корзина:"'); return; }
+            currentOrderItems = parse(text.substring(basketIdx + 8).trim());
+            renderItems();
+            calculateTotal(); // Считаем сумму сразу после парсинга
+            document.getElementById('input-section').classList.add('hidden');
+            document.getElementById('display-section').classList.remove('hidden');
+            window.scrollTo(0,0);
+        }
+
+        function parse(text) {
+            const lines = text.split('\n');
+            let raw = [];
+            let cur = null;
+            lines.forEach(l => {
+                l = l.trim();
+                if (!l) return;
+                const m = l.match(/(.+?)\s*\((\d+)\)\s*([\d\s]+)[₽руб\.]/);
+                if (m) {
+                    if (cur) raw.push(cur);
+                    cur = { name: m[1].trim(), count: parseInt(m[2]), price: m[3].replace(/\s/g, ''), params: [], isWeight: false };
+                } else if (cur) {
+                    if (l.toLowerCase().includes('весовой товар')) cur.isWeight = true;
+                    cur.params.push(l);
+                }
+            });
+            if (cur) raw.push(cur);
+            let final = [];
+            raw.forEach(r => {
+                if (r.isWeight) {
+                    let totalWeight = 0;
+                    r.params.forEach(p => {
+                        const m = p.match(/Вес(?:.*)?:\s*([\d\.,]+)\s*(кг|г|гр)/i);
+                        if (m) {
+                            let v = parseFloat(m[1].replace(',', '.'));
+                            totalWeight += m[2].toLowerCase() === 'кг' ? v * 1000 : v;
+                        }
+                    });
+                    totalWeight = totalWeight * r.count;
+                    final.push({ id: Math.random(), name: r.name, weight: totalWeight, unit: totalWeight >= 1000 ? 'кг' : 'г', price: r.price, params: r.params.filter(p => !p.includes('Вес:')), checked: false, isWeight: true });
+                } else {
+                    for (let i = 0; i < r.count; i++) {
+                        final.push({ id: Math.random(), name: r.name, label: r.count > 1 ? `(${i+1}/${r.count})` : '', price: r.price, params: r.params, checked: false, isWeight: false });
+                    }
+                }
+            });
+            return final;
+        }
+
+        function updateWeight(idx, v) { 
+            currentOrderItems[idx].weight = parseFloat(v) || 0; 
+            calculateTotal(); 
+            renderItems(); 
+        }
+        
+        function updatePrice(idx, v) { 
+            currentOrderItems[idx].price = v; 
+            calculateTotal(); 
+        }
+
+        function toggleItem(idx) {
+            currentOrderItems[idx].checked = !currentOrderItems[idx].checked;
+            calculateTotal();
+            renderItems();
+        }
+
+        function renderItems() {
+            const list = document.getElementById('items-list');
+            list.innerHTML = '';
+            currentOrderItems.forEach((it, idx) => {
+                const d = document.createElement('div');
+                d.className = `item-row flex items-center p-4 border-2 rounded-xl bg-white transition ${it.checked ? 'checked' : 'border-gray-100'}`;
+                d.onclick = (e) => { 
+                    if (e.target.tagName !== 'INPUT') toggleItem(idx); 
+                };
+
+                const p = it.params.map(x => x.startsWith('Параметры') ? '' : `<span class="block text-[10px] text-gray-400 uppercase font-bold">${x}</span>`).join('');
+                let controls = '';
+                if (it.isWeight) {
+                    const displayVal = it.unit === 'кг' ? (it.weight / 1000).toFixed(2) : it.weight;
+                    controls = `
+                        <div class="flex flex-wrap gap-2 mt-2">
+                            <div class="flex items-center gap-1 bg-orange-50 p-2 rounded-lg border border-orange-200">
+                                <span class="text-[9px] font-black uppercase">Вес:</span>
+                                <input type="number" step="0.01" value="${displayVal}" onchange="updateWeight(${idx}, this.value * ${it.unit === 'кг' ? 1000 : 1})" class="w-16 bg-white border border-orange-300 rounded font-black text-center p-0.5 outline-none">
+                                <span class="text-[9px] font-bold">${it.unit}</span>
+                            </div>
+                            <div class="flex items-center gap-1 bg-blue-50 p-2 rounded-lg border border-blue-200">
+                                <span class="text-[9px] font-black uppercase">Цена/Кг:</span>
+                                <input type="number" value="${it.price}" onchange="updatePrice(${idx}, this.value)" class="w-16 bg-white border border-blue-300 rounded font-black text-center p-0.5 outline-none">
+                                <span class="text-[9px] font-bold">₽</span>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    controls = it.price ? `<div class="text-sm font-black text-gray-600 bg-gray-50 px-2 py-0.5 rounded border border-gray-200 mt-1 w-fit uppercase">${it.price} ₽</div>` : '';
+                }
+                d.innerHTML = `
+                    <div class="mr-4 flex-shrink-0">
+                        <div class="w-8 h-8 rounded-lg border-2 flex items-center justify-center ${it.checked ? 'bg-green-600 border-green-600' : 'border-gray-300'}">
+                            ${it.checked ? '<svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="M5 13l4 4L19 7"></path></svg>' : ''}
+                        </div>
+                    </div>
+                    <div class="flex-1">
+                        <div class="item-name font-black text-gray-800 leading-tight text-lg uppercase">${it.name} ${it.label || ''}</div>
+                        ${controls}
+                        <div class="mt-1">${p}</div>
+                    </div>
+                `;
+                list.appendChild(d);
+            });
+        }
+
+        function backToInput() {
+            document.getElementById('input-section').classList.remove('hidden');
+            document.getElementById('display-section').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
